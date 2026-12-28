@@ -11,6 +11,11 @@ ni sur le PC, ni sur l'iPhone, ni Bonjour/iTunes. Le dossier est portable (clé 
 - Code PIN, nouveau à chaque lancement
 - Diagnostic réseau intégré (pare-feu, VPN, Wi-Fi invité, isolation des clients)
 
+## Télécharger
+
+[**ZolKaAirPlay-2.0.0-win-x64.zip**](https://github.com/ZolKa-OS/ZolKaAirPlay/releases/latest) : extraire tout le dossier, puis lancer `ZolKaAirPlay.exe`.
+Le logiciel n'est pas signé : si Windows affiche « Windows a protégé votre ordinateur », cliquer sur *Informations complémentaires* → *Exécuter quand même*.
+
 ## Utilisation
 
 1. Lancer `ZolKaAirPlay.exe` et accepter l'invite administrateur (nécessaire pour le pare-feu).
