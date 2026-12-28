@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Security.Principal;
 using System.Text;
 
-namespace AirPlayLauncher;
+namespace ZolKaAirPlay;
 
 internal static class Program
 {
@@ -24,17 +24,17 @@ internal static class Program
             catch
             {
                 MessageBox.Show("Les droits administrateur sont nécessaires pour configurer le pare-feu Windows.",
-                    "AirPlay USB", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    "ZolKaAirPlay", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             return 2;
         }
 
         // Une seule instance par session
-        using var mutex = new Mutex(true, @"Local\AirPlayUSB.Launcher.SingleInstance", out var firstInstance);
+        using var mutex = new Mutex(true, @"Local\ZolKaAirPlay.SingleInstance", out var firstInstance);
         if (!firstInstance)
         {
-            MessageBox.Show("AirPlay USB est déjà lancé (voir la zone de notification, près de l'horloge).",
-                "AirPlay USB", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show("ZolKaAirPlay est déjà lancé (voir la zone de notification, près de l'horloge).",
+                "ZolKaAirPlay", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return 1;
         }
 
@@ -46,7 +46,7 @@ internal static class Program
         catch (Exception ex)
         {
             MessageBox.Show($"Le dossier {paths.Root} n'est pas accessible en écriture :\n{ex.Message}\n\n" +
-                            "Retirez la protection en écriture de la clé USB.", "AirPlay USB",
+                            "Retirez la protection en écriture de la clé USB.", "ZolKaAirPlay",
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 3;
         }

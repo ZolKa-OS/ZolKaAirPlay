@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace AirPlayLauncher;
+namespace ZolKaAirPlay;
 
 internal static class NativeMethods
 {
@@ -66,6 +66,15 @@ internal static class NativeMethods
 
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern bool CloseHandle(IntPtr h);
+
+    // ── Apparence sombre ──
+    public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+
+    [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+    public static extern int SetWindowTheme(IntPtr hwnd, string? app, string? idList);
 
     // ── Icône générée dynamiquement ──
     [DllImport("user32.dll", SetLastError = true)]

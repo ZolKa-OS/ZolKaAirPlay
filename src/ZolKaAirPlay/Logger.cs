@@ -1,4 +1,4 @@
-namespace AirPlayLauncher;
+namespace ZolKaAirPlay;
 
 public enum LogLevel { Info, Ok, Warn, Error, Engine }
 
@@ -43,15 +43,16 @@ public sealed class Logger
             LogLevel.Engine => "uxp ",
             _ => "INFO",
         };
-        var line = $"{DateTime.Now:HH:mm:ss} [{tag}] {message}";
+        var now = DateTime.Now;
+        var line = $"[{tag}] {message}";
         lock (_lock)
         {
             if (_file != null)
             {
-                try { File.AppendAllText(_file, line + Environment.NewLine); }
+                try { File.AppendAllText(_file, $"{now:yyyy-MM-dd HH:mm:ss} {line}" + Environment.NewLine); }
                 catch { /* clé retirée / lecture seule : on continue sans fichier */ }
             }
         }
-        LineLogged?.Invoke(level, line);
+        LineLogged?.Invoke(level, $"{now:HH:mm:ss} {line}");
     }
 }

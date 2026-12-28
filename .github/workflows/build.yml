@@ -1,0 +1,29 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  launcher:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+      - name: Tests
+        run: dotnet test tests/ZolKaAirPlay.Tests -c Release
+      # Le moteur UxPlay (~300 Mo, MSYS2) n'est pas construit ici : voir build_usb.ps1
+      - name: Lanceur
+        run: dotnet publish src/ZolKaAirPlay/ZolKaAirPlay.csproj -c Release -r win-x64 --self-contained true -o publish
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ZolKaAirPlay-lanceur
+          path: publish
+          retention-days: 14

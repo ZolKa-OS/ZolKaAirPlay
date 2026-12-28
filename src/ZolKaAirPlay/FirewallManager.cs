@@ -1,20 +1,20 @@
 using System.Text.Json;
 
-namespace AirPlayLauncher;
+namespace ZolKaAirPlay;
 
 /// <summary>
 /// Gestion des règles du Pare-feu Windows via netsh (codes de retour indépendants de la langue).
 ///
 /// Règles créées (entrantes, tous profils : Domaine / Privé / Public) :
-///   AirPlayUSB-UxPlay        programme runtime\bin\uxplay.exe, TCP+UDP, tous ports
+///   ZolKaAirPlay-UxPlay        programme runtime\bin\uxplay.exe, TCP+UDP, tous ports
 ///                            (UxPlay ouvre des ports RTSP/RTP/NTP dynamiques : la règle par programme
 ///                             est la seule fiable sans figer les ports)
-///   AirPlayUSB-mDNS-UDP5353  UDP 5353 (annonces Bonjour/mDNS -> détection par l'iPhone)
+///   ZolKaAirPlay-mDNS-UDP5353  UDP 5353 (annonces Bonjour/mDNS -> détection par l'iPhone)
 /// </summary>
 public sealed class FirewallManager
 {
-    public const string RuleProgram = "AirPlayUSB-UxPlay";
-    public const string RuleMdns = "AirPlayUSB-mDNS-UDP5353";
+    public const string RuleProgram = "ZolKaAirPlay-UxPlay";
+    public const string RuleMdns = "ZolKaAirPlay-mDNS-UDP5353";
 
     private readonly Logger _log;
     public bool RulesActive { get; private set; }
@@ -30,13 +30,13 @@ public sealed class FirewallManager
         var r1 = ProcessRunner.Netsh(
             $"advfirewall firewall add rule name={RuleProgram} dir=in action=allow " +
             $"program=\"{uxplayExe}\" enable=yes profile=any " +
-            $"description=\"AirPlay USB (portable) - supprimable sans risque\"");
+            $"description=\"ZolKaAirPlay (portable) - supprimable sans risque\"");
         if (!r1.Success) { ok = false; _log.Error($"Pare-feu : échec règle programme : {r1.Combined}"); }
 
         var r2 = ProcessRunner.Netsh(
             $"advfirewall firewall add rule name={RuleMdns} dir=in action=allow " +
             $"protocol=UDP localport=5353 enable=yes profile=any " +
-            $"description=\"AirPlay USB (portable) - mDNS\"");
+            $"description=\"ZolKaAirPlay (portable) - mDNS\"");
         if (!r2.Success) { ok = false; _log.Error($"Pare-feu : échec règle mDNS : {r2.Combined}"); }
 
         RulesActive = r1.Success || r2.Success;
@@ -54,7 +54,7 @@ public sealed class FirewallManager
             if (r.Success) removed++;
         }
         RulesActive = false;
-        if (!quiet && removed > 0) _log.Info("Pare-feu : règles AirPlayUSB supprimées.");
+        if (!quiet && removed > 0) _log.Info("Pare-feu : règles ZolKaAirPlay supprimées.");
     }
 
     public sealed record BlockRule(string Name, string DisplayName, string Profile);

@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    AirPlay USB - lanceur portable du moteur UxPlay.
+    ZolKaAirPlay - lanceur portable du moteur UxPlay.
     Publication : exécutable unique autonome (runtime .NET 8 embarqué), aucune installation requise.
   -->
   <PropertyGroup>
@@ -11,17 +11,19 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
-    <AssemblyName>AirPlayLauncher</AssemblyName>
-    <RootNamespace>AirPlayLauncher</RootNamespace>
+    <AssemblyName>ZolKaAirPlay</AssemblyName>
+    <RootNamespace>ZolKaAirPlay</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <Version>1.0.0</Version>
-    <Product>AirPlay USB</Product>
+    <Version>1.1.0</Version>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <Product>ZolKaAirPlay</Product>
     <Description>Récepteur AirPlay portable (lanceur UxPlay)</Description>
 
     <!-- Publication autonome mono-fichier -->
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
-    <SelfContained>true</SelfContained>
+    <!-- SelfContained est passé à la publication (build_usb.ps1) : le projet de tests peut ainsi le référencer -->
+    <SelfContained>false</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <!-- Ne PAS extraire de DLL natives dans %TEMP% : tout reste sur la clé -->
@@ -31,5 +33,9 @@
     <SatelliteResourceLanguages>fr;en</SatelliteResourceLanguages>
     <InvariantGlobalization>false</InvariantGlobalization>
   </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ZolKaAirPlay.Tests" />
+  </ItemGroup>
 
 </Project>

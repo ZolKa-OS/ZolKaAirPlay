@@ -4,7 +4,7 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text;
 
-namespace AirPlayLauncher;
+namespace ZolKaAirPlay;
 
 /// <summary>
 /// Écoute passive du trafic mDNS (224.0.0.251:5353) pendant une durée limitée, pour diagnostiquer :

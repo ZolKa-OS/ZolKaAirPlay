@@ -1,13 +1,20 @@
-# AirPlay USB — récepteur AirPlay portable pour Windows 10/11 x64
+# ZolKaAirPlay
 
-Recopie de l'écran (Screen Mirroring) et audio d'un iPhone/iPad vers n'importe quel PC Windows,
-depuis une clé USB, **sans rien installer** (ni sur le PC, ni sur l'iPhone, ni Bonjour/iTunes).
+Affichez l'écran et le son d'un iPhone ou iPad sur n'importe quel PC Windows 10/11 (x64), depuis une clé USB,
+**sans rien installer** : ni sur le PC, ni sur l'iPhone, ni Bonjour/iTunes.
+
+![ZolKaAirPlay avec un iPhone connecté](docs/connecte.png)
+
+- Recopie d'écran jusqu'en 4K / 60 i/s et audio
+- Code PIN demandé aux nouveaux appareils
+- Diagnostic réseau intégré (pare-feu, VPN, Wi-Fi invité, isolation des clients)
+- 100 % portable : réglages, cache et journaux restent sur la clé
 
 ## 1. Architecture de la clé USB
 
 ```
-AirPlayUSB\
-├─ AirPlayLauncher.exe          Lanceur C# .NET 8 autonome (runtime .NET embarqué, manifeste UAC admin)
+ZolKaAirPlay\
+├─ ZolKaAirPlay.exe          Lanceur C# .NET 8 autonome (runtime .NET embarqué, manifeste UAC admin)
 ├─ settings.json                Configuration portable (créée au 1er lancement)
 ├─ LISEZMOI.txt
 ├─ runtime\                     Préfixe MinGW UCRT64 relocalisable (moteur)
@@ -24,7 +31,7 @@ AirPlayUSB\
 
 Rien n'est écrit dans le registre ni dans `AppData` : le lanceur redirige `GST_REGISTRY`, `HOME`,
 `XDG_*`, `UXPLAYRC` vers `data\`. Seules modifications système : les 2 règles de pare-feu
-`AirPlayUSB-*` (supprimées à la fermeture par défaut).
+`ZolKaAirPlay-*` (supprimées à la fermeture par défaut).
 
 ## 2. Choix technologiques
 
@@ -51,23 +58,31 @@ s'il est présent, sinon installé localement dans `build\dotnet`.
 powershell -ExecutionPolicy Bypass -File .\build_usb.ps1
 ```
 
-Résultat : `dist\AirPlayUSB\` à copier à la racine de la clé. Options :
+Résultat : `dist\ZolKaAirPlay\` à copier à la racine de la clé. Options :
 `-SkipEngine` (lanceur seul), `-SkipLauncher` (moteur seul), `-Clean`, `-UxPlayRef <commit>`.
 
 Compiler uniquement le lanceur (une commande) :
 
 ```powershell
-dotnet publish src\AirPlayLauncher\AirPlayLauncher.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o dist\AirPlayUSB
+dotnet publish src\ZolKaAirPlay\ZolKaAirPlay.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o dist\ZolKaAirPlay
 ```
 
 ## 4. Utilisation
 
-1. `AirPlayLauncher.exe` → accepter l'UAC.
+1. `ZolKaAirPlay.exe` → accepter l'UAC.
 2. Nom, résolution (720p/1080p/1440p/4K), 30/60 i/s, faible latence → **Démarrer**.
-3. iPhone : Centre de contrôle → Recopie de l'écran → le nom choisi.
+3. iPhone : Centre de contrôle → Recopie de l'écran → le nom choisi, puis saisir le code PIN affiché dans la fenêtre (première connexion seulement).
 
-Options UxPlay générées : `-n <nom> -nh -s WxH@fps -fps N -vs <sink> -as <sink> [-vsync no] [-fs] [-nohold] [-d]`
-+ `ExtraArgs` libre dans `settings.json` (ex. `"-pin 1234"`).
+Options UxPlay générées : `-n <nom> -nh -s WxH@fps -fps N -vs <sink> -as <sink> [-vsync no] [-fs] [-nohold] [-d] [-pin NNNN -reg trusted-devices.txt]`
++ `ExtraArgs` libre dans `settings.json`.
+
+![Options avancées](docs/avance.png)
+
+### Code PIN
+Activé par défaut, avec un code aléatoire généré au premier lancement. Les appareils acceptés sont enregistrés dans
+`data	rusted-devices.txt` et n'ont plus à le saisir ; changer le code ne les révoque pas, **Oublier les appareils** si.
+L'option `-reg` d'UxPlay est toujours passée avec `-pin` : sans elle, un appareil qui saute l'étape du code est accepté.
+Le code est stocké en clair dans `settings.json` : il protège contre les voisins de Wi-Fi, pas contre quelqu'un qui a la clé.
 
 ### Diagnostic intégré
 - Interfaces actives, VPN/cartes virtuelles, APIPA, plusieurs passerelles.
@@ -78,9 +93,20 @@ Options UxPlay générées : `-n <nom> -nh -s WxH@fps -fps N -vs <sink> -as <sin
   d'un autre appareil ⇒ isolation AP / réseau invité ; requête `_airplay._tcp` reçue ⇒ l'iPhone voit le réseau.
 
 ### Pare-feu
-Règles entrantes, tous profils : `AirPlayUSB-UxPlay` (programme `runtime\bin\uxplay.exe`, TCP+UDP,
-UxPlay utilisant des ports dynamiques) et `AirPlayUSB-mDNS-UDP5353`. Recréées à chaque démarrage
+Règles entrantes, tous profils : `ZolKaAirPlay-UxPlay` (programme `runtime\bin\uxplay.exe`, TCP+UDP,
+UxPlay utilisant des ports dynamiques) et `ZolKaAirPlay-mDNS-UDP5353`. Recréées à chaque démarrage
 (la lettre de lecteur de la clé peut changer), supprimées à la fermeture si l'option est cochée.
 
-## Licences
-UxPlay est sous GPL-3.0 : si vous redistribuez la clé, joignez `runtime\licenses\` (fait automatiquement).
+## 5. Tests
+
+```powershell
+dotnet test tests\ZolKaAirPlay.Tests
+```
+
+Les tests utilisent un faux moteur : ni réseau, ni pare-feu, ni droits administrateur. Ils sont lancés à chaque push
+par GitHub Actions. Pour régénérer les captures : définir `ZOLKA_SCREENSHOTS` sur un dossier existant.
+
+## Licence
+[GPL-3.0](LICENSE), comme UxPlay. Si vous redistribuez la clé, joignez `runtime\licenses\` (fait automatiquement).
+
+AirPlay, iPhone et iPad sont des marques d'Apple Inc. Ce projet n'est pas affilié à Apple.

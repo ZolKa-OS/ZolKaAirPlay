@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 
-namespace AirPlayLauncher;
+namespace ZolKaAirPlay;
 
 /// <summary>Exécution synchrone d'outils système (netsh, powershell) avec capture de sortie.</summary>
 public static class ProcessRunner

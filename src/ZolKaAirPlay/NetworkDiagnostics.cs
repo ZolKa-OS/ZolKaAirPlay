@@ -3,7 +3,7 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text.Json;
 
-namespace AirPlayLauncher;
+namespace ZolKaAirPlay;
 
 /// <summary>
 /// Diagnostic réseau lisible : interfaces actives, Wi-Fi, passerelle, profil Public/Privé,
@@ -126,7 +126,7 @@ public sealed class NetworkDiagnostics
                     var name = e.GetProperty("Name").GetString();
                     var cat = e.GetProperty("Category").GetString();
                     if (string.Equals(cat, "Public", StringComparison.OrdinalIgnoreCase))
-                        _log.Warn($"Profil réseau de '{alias}' ({name}) : PUBLIC. Les règles AirPlayUSB couvrent ce profil, " +
+                        _log.Warn($"Profil réseau de '{alias}' ({name}) : PUBLIC. Les règles ZolKaAirPlay couvrent ce profil, " +
                                   "mais un antivirus tiers ou une stratégie d'entreprise peut encore bloquer. " +
                                   "Si possible : Paramètres > Réseau > Propriétés > « Réseau privé ».");
                     else
@@ -138,8 +138,8 @@ public sealed class NetworkDiagnostics
 
         // 5. Pare-feu
         var ruleCheck = ProcessRunner.Netsh($"advfirewall firewall show rule name={FirewallManager.RuleProgram}");
-        if (ruleCheck.Success) _log.Ok("Règle de pare-feu AirPlayUSB présente.");
-        else _log.Warn("Règle de pare-feu AirPlayUSB absente (elle est créée au démarrage du serveur).");
+        if (ruleCheck.Success) _log.Ok("Règle de pare-feu ZolKaAirPlay présente.");
+        else _log.Warn("Règle de pare-feu ZolKaAirPlay absente (elle est créée au démarrage du serveur).");
 
         var blocks = _fw.FindBlockingRules(_paths.UxPlayExe);
         if (blocks.Count > 0)

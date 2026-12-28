@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    Construit le dossier portable "AirPlayUSB" prêt à copier sur une clé USB.
+    Construit le dossier portable "ZolKaAirPlay" prêt à copier sur une clé USB.
 
 .DESCRIPTION
     1. Télécharge un MSYS2 PRIVÉ dans .\build\msys64 (n'utilise ni ne modifie un éventuel C:\msys64).
@@ -20,7 +20,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$OutDir    = '',   # défaut : .\dist\AirPlayUSB
+    [string]$OutDir    = '',   # défaut : .\dist\ZolKaAirPlay
     [string]$WorkDir   = '',   # défaut : .\build
     # Commit UxPlay 1.74 (master du 2026-11-06) : premier code avec mDNS intégré (lib/mdnsd).
     [string]$UxPlayRef = '05b0275cb1b726592700e47a6e0307544b3d3a52',
@@ -36,12 +36,12 @@ $ProgressPreference    = 'SilentlyContinue'   # Invoke-WebRequest x10 plus rapid
 
 # PowerShell 5.1 : $PSScriptRoot n'est pas encore défini dans les valeurs par défaut de param()
 $ScriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
-if (-not $OutDir)  { $OutDir  = Join-Path $ScriptDir 'dist\AirPlayUSB' }
+if (-not $OutDir)  { $OutDir  = Join-Path $ScriptDir 'dist\ZolKaAirPlay' }
 if (-not $WorkDir) { $WorkDir = Join-Path $ScriptDir 'build' }
 $OutDir  = [IO.Path]::GetFullPath($OutDir)
 $WorkDir = [IO.Path]::GetFullPath($WorkDir)
 
-$LauncherProj = Join-Path $ScriptDir 'src\AirPlayLauncher\AirPlayLauncher.csproj'
+$LauncherProj = Join-Path $ScriptDir 'src\ZolKaAirPlay\ZolKaAirPlay.csproj'
 $MsysRoot     = Join-Path $WorkDir 'msys64'
 $Bash         = Join-Path $MsysRoot 'usr\bin\bash.exe'
 $Ucrt         = Join-Path $MsysRoot 'ucrt64'
@@ -153,10 +153,10 @@ if (-not $SkipEngine) {
     $mainCpp = Join-Path $src 'uxplay.cpp'
     $code = [IO.File]::ReadAllText($mainCpp)
     $marker = 'std::vector<char> server_hw_addr;'
-    if ($code -notmatch 'AIRPLAYUSB_UNBUFFERED') {
+    if ($code -notmatch 'ZOLKA_UNBUFFERED|AIRPLAYUSB_UNBUFFERED') {
         $idx = $code.IndexOf($marker)
         if ($idx -lt 0) { throw "Patch impossible : '$marker' introuvable dans uxplay.cpp (version UxPlay différente ?)." }
-        $patch = $marker + "`n    setvbuf(stdout, NULL, _IONBF, 0); setvbuf(stderr, NULL, _IONBF, 0); /* AIRPLAYUSB_UNBUFFERED */"
+        $patch = $marker + "`n    setvbuf(stdout, NULL, _IONBF, 0); setvbuf(stderr, NULL, _IONBF, 0); /* ZOLKA_UNBUFFERED */"
         $code = $code.Substring(0, $idx) + $patch + $code.Substring($idx + $marker.Length)
         [IO.File]::WriteAllText($mainCpp, $code, $Utf8NoBom)
         Write-Ok "Patch sortie non tamponnée appliqué"
@@ -273,17 +273,18 @@ if (-not $SkipLauncher) {
     $code = $LASTEXITCODE
     $ErrorActionPreference = 'Stop'
     if ($code -ne 0) { throw "dotnet publish a échoué ($code)." }
+    Copy-Item (Join-Path $ScriptDir 'LICENSE') (Join-Path $OutDir 'LICENSE.txt') -Force
     Copy-Item (Join-Path $pub '*') $OutDir -Recurse -Force
-    Write-Ok "AirPlayLauncher.exe copié"
+    Write-Ok "ZolKaAirPlay.exe copié"
 }
 
 # ── 8. Fichiers d'accompagnement ─────────────────────────────────────────────
 Set-Content -Path (Join-Path $OutDir 'LISEZMOI.txt') -Encoding UTF8 -Value @"
-AirPlay USB - récepteur AirPlay portable (Recopie de l'écran iPhone/iPad -> PC Windows 10/11 x64)
+ZolKaAirPlay - récepteur AirPlay portable (Recopie de l'écran iPhone/iPad -> PC Windows 10/11 x64)
 
-1. Double-cliquez AirPlayLauncher.exe (accepter l'invite UAC : le pare-feu doit être configuré).
-2. Cliquez « Démarrer ».
-3. iPhone : Centre de contrôle > Recopie de l'écran > choisissez le nom affiché.
+1. Double-cliquez ZolKaAirPlay.exe (accepter l'invite UAC : le pare-feu doit être configuré).
+2. Cliquez « Démarrer » (le code PIN est affiché en haut de la fenêtre).
+3. iPhone : Centre de contrôle > Recopie de l'écran > choisissez le nom affiché, puis saisissez le code PIN (la première fois).
 
 Tout est stocké dans ce dossier : settings.json (réglages), logs\ (journaux), data\ (cache GStreamer).
 Rien n'est écrit dans le registre ni dans AppData. Aucune installation de Bonjour/iTunes n'est requise.

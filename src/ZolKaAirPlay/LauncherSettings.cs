@@ -1,7 +1,8 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace AirPlayLauncher;
+namespace ZolKaAirPlay;
 
 /// <summary>
 /// Configuration portable, stockée dans settings.json à côté de l'exécutable.
@@ -30,6 +31,12 @@ public sealed class LauncherSettings
 
     /// <summary>-nohold : un nouvel appareil peut prendre la main sur la session en cours.</summary>
     public bool AllowTakeover { get; set; } = true;
+
+    /// <summary>-pin : un nouvel appareil doit saisir le code à sa première connexion.</summary>
+    public bool PinEnabled { get; set; } = true;
+
+    /// <summary>Code à 4 chiffres (0001 à 9999), généré au premier lancement.</summary>
+    public string Pin { get; set; } = "";
 
     /// <summary>-d : journal détaillé de UxPlay.</summary>
     public bool DebugLog { get; set; }
@@ -106,8 +113,16 @@ public sealed class LauncherSettings
         if (string.IsNullOrWhiteSpace(AudioSink)) AudioSink = "wasapisink";
         ReceiverName ??= "";
         ExtraArgs ??= "";
+        if (!IsValidPin(Pin)) Pin = NewPin();
     }
 
+    public static string NewPin() => RandomNumberGenerator.GetInt32(1, 10000).ToString("D4");
+
+    /// <summary>UxPlay n'accepte que 0001 à 9999.</summary>
+    public static bool IsValidPin(string? pin) =>
+        pin is { Length: 4 } && pin.All(char.IsAsciiDigit) && pin != "0000";
+
+    [JsonIgnore]
     public (int W, int H) ResolutionSize => Resolution switch
     {
         "720p" => (1280, 720),

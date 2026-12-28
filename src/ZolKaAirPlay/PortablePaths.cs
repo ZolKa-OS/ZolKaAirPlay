@@ -1,4 +1,4 @@
-namespace AirPlayLauncher;
+namespace ZolKaAirPlay;
 
 /// <summary>
 /// Tous les chemins utilisés par l'application, relatifs au dossier de l'exécutable.
@@ -10,9 +10,12 @@ public sealed class PortablePaths
 
     private PortablePaths(string root) => Root = root;
 
+    /// <summary>Pour les tests : dossier racine explicite.</summary>
+    public static PortablePaths ForRoot(string root) => new(Path.GetFullPath(root));
+
     public static PortablePaths Detect()
     {
-        // En mono-fichier, AppContext.BaseDirectory = dossier de AirPlayLauncher.exe
+        // En mono-fichier, AppContext.BaseDirectory = dossier de ZolKaAirPlay.exe
         var root = Path.GetFullPath(AppContext.BaseDirectory);
         return new PortablePaths(root.TrimEnd(Path.DirectorySeparatorChar));
     }
@@ -28,6 +31,9 @@ public sealed class PortablePaths
     public string DataDir => Path.Combine(Root, "data");
     public string GstRegistry => Path.Combine(DataDir, "gst-registry-x86_64.bin");
     public string UxPlayRc => Path.Combine(DataDir, "uxplayrc");
+    public const string TrustedDevicesFileName = "trusted-devices.txt";
+    /// <summary>Appareils ayant saisi le bon PIN (registre -reg d'UxPlay).</summary>
+    public string TrustedDevices => Path.Combine(DataDir, TrustedDevicesFileName);
     public string LogsDir => Path.Combine(Root, "logs");
     public string SettingsFile => Path.Combine(Root, "settings.json");
 

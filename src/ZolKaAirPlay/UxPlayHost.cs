@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace AirPlayLauncher;
+namespace ZolKaAirPlay;
 
 public enum ServerState { Stopped, Starting, Running, Stopping }
 
@@ -24,10 +24,14 @@ public sealed class UxPlayHost : IDisposable
     private LauncherSettings? _lastSettings;
     private bool _stopRequested;
     private readonly Queue<DateTime> _restarts = new();
+    private readonly ClientTracker _client = new();
 
     public ServerState State { get; private set; } = ServerState.Stopped;
     public event Action<ServerState>? StateChanged;
-    public event Action<string>? ClientConnected;
+    /// <summary>Nom de l'appareil qui vient de se connecter, ou null quand il est parti.</summary>
+    public event Action<string?>? ClientChanged;
+    /// <summary>Un appareil inconnu attend le code PIN.</summary>
+    public event Action? PinRequested;
 
     public UxPlayHost(PortablePaths paths, Logger log)
     {
@@ -44,6 +48,7 @@ public sealed class UxPlayHost : IDisposable
 
     public static List<string> BuildArguments(LauncherSettings s)
     {
+        s.Normalize(); // garantit notamment un PIN valide : UxPlay refuse de démarrer sinon
         var (w, h) = s.ResolutionSize;
         var args = new List<string>
         {
@@ -58,6 +63,12 @@ public sealed class UxPlayHost : IDisposable
         if (s.Fullscreen) args.Add("-fs");
         if (s.AllowTakeover) args.Add("-nohold");
         if (s.DebugLog) args.Add("-d");
+        if (s.PinEnabled)
+        {
+            // -reg est indispensable : avec -pin seul, UxPlay accepte un appareil qui saute l'étape du code.
+            // Chemin relatif au dossier data\ (répertoire de travail) : pas de souci d'accents dans le chemin.
+            args.AddRange(new[] { "-pin", s.Pin, "-reg", PortablePaths.TrustedDevicesFileName });
+        }
         args.AddRange(SplitArgs(s.ExtraArgs));
         return args;
     }
@@ -77,6 +88,7 @@ public sealed class UxPlayHost : IDisposable
             KillOrphans();
             _lastSettings = settings;
             _stopRequested = false;
+            lock (_client) _client.Reset();
             SetState(ServerState.Starting);
 
             var psi = new ProcessStartInfo
@@ -98,7 +110,9 @@ public sealed class UxPlayHost : IDisposable
             p.ErrorDataReceived += (_, e) => { if (e.Data != null) OnEngineLine(e.Data); };
             p.Exited += (_, _) => OnExited(p);
 
-            _log.Info("Commande : uxplay " + string.Join(' ', psi.ArgumentList.Select(Quote)));
+            _log.Info("Commande : uxplay " + FormatForLog(psi.ArgumentList));
+            // L'état « ignorer Ctrl+C » s'hérite du processus parent : sans ceci, l'arrêt propre peut être sans effet.
+            NativeMethods.SetConsoleCtrlHandler(IntPtr.Zero, false);
             try
             {
                 p.Start();
@@ -158,13 +172,29 @@ public sealed class UxPlayHost : IDisposable
     private void OnEngineLine(string line)
     {
         if (string.IsNullOrWhiteSpace(line)) return;
-        var l = line.ToLowerInvariant();
-        if (l.Contains("connection request from"))
+        EngineEvent ev;
+        string? device;
+        lock (_client) { ev = _client.Process(line); device = _client.Device; }
+        switch (ev)
         {
-            _log.Ok(line);
-            ClientConnected?.Invoke(line);
-            return;
+            case EngineEvent.PinRequested:
+                _log.Info("Un appareil demande le code PIN (affiché dans la fenêtre).");
+                PinRequested?.Invoke();
+                return;
+            case EngineEvent.PinArt:
+                return; // dessin ASCII du PIN : inutile, et le code ne doit pas finir dans le journal
+            case EngineEvent.Connected:
+                _log.Ok(line);
+                ClientChanged?.Invoke(device);
+                return;
+            case EngineEvent.Disconnected:
+                _log.Engine(line);
+                _log.Info("Appareil déconnecté.");
+                ClientChanged?.Invoke(null);
+                return;
         }
+
+        var l = line.ToLowerInvariant();
         if (l.Contains("mdnsresponder") && l.Contains("failed"))
         {
             _log.Error(line);
@@ -194,8 +224,11 @@ public sealed class UxPlayHost : IDisposable
             expected = _stopRequested;
             _proc = null;
         }
-        p.Dispose();
+        lock (_client) _client.Reset();
+        ClientChanged?.Invoke(null);
 
+        // Ne pas appeler p.Dispose() quand l'arrêt est demandé : Stop() attend encore sur cet objet
+        // (sinon « No process is associated with this object »). Son handle est libéré par le GC.
         if (expected)
         {
             _log.Info($"Serveur AirPlay arrêté (code {code}).");
@@ -206,6 +239,7 @@ public sealed class UxPlayHost : IDisposable
         _log.Error($"uxplay.exe s'est arrêté de façon inattendue (code {code}, 0x{code:X8}).");
         if (code == unchecked((int)0xC0000135))
             _log.Error("  -> DLL manquante dans runtime\\bin : relancez build_usb.ps1.");
+        p.Dispose();
         SetState(ServerState.Stopped);
 
         var s = _lastSettings;
@@ -241,8 +275,8 @@ public sealed class UxPlayHost : IDisposable
             SetState(ServerState.Stopping);
         }
 
-        var graceful = TrySendCtrlC(p);
-        if (!graceful || !p.WaitForExit(5000))
+        TrySendCtrlC(p); // attend déjà jusqu'à 5 s la fin du processus
+        if (!p.HasExited)
         {
             try
             {
@@ -336,6 +370,10 @@ public sealed class UxPlayHost : IDisposable
         }
         if (sb.Length > 0) yield return sb.ToString();
     }
+
+    /// <summary>Ligne de commande lisible, PIN masqué (le journal est souvent partagé pour du support).</summary>
+    public static string FormatForLog(IReadOnlyList<string> args) =>
+        string.Join(' ', args.Select((a, i) => i > 0 && args[i - 1] is ("-pin" or "-pw") ? "****" : Quote(a)));
 
     private static string Quote(string a) => a.Contains(' ') ? $"\"{a}\"" : a;
 
