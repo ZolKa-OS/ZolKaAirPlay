@@ -80,7 +80,7 @@ Options UxPlay générées : `-n <nom> -nh -s WxH@fps -fps N -vs <sink> -as <sin
 
 ### Code PIN
 Activé par défaut, avec un code aléatoire généré au premier lancement. Les appareils acceptés sont enregistrés dans
-`data	rusted-devices.txt` et n'ont plus à le saisir ; changer le code ne les révoque pas, **Oublier les appareils** si.
+`data\trusted-devices.txt` et n'ont plus à le saisir ; changer le code ne les révoque pas, **Oublier les appareils** si.
 L'option `-reg` d'UxPlay est toujours passée avec `-pin` : sans elle, un appareil qui saute l'étape du code est accepté.
 Le code est stocké en clair dans `settings.json` : il protège contre les voisins de Wi-Fi, pas contre quelqu'un qui a la clé.
 
