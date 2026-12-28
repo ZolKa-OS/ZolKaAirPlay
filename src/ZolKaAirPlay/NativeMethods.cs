@@ -17,6 +17,11 @@ public static class NativeMethods
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern bool SetConsoleCtrlHandler(IntPtr handlerRoutine, bool add);
 
+    public delegate bool ConsoleCtrlHandler(uint ctrlType);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern bool SetConsoleCtrlHandler(ConsoleCtrlHandler handlerRoutine, bool add);
+
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern bool GenerateConsoleCtrlEvent(uint dwCtrlEvent, uint dwProcessGroupId);
 

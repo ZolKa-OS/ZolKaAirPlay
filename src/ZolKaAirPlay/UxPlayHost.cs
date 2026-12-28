@@ -321,29 +321,33 @@ public sealed class UxPlayHost : IDisposable
         }
     }
 
+    private static readonly ManualResetEventSlim OwnCtrlC = new();
+
+    /// <summary>Champ statique : Windows garde le pointeur, le délégué ne doit jamais être libéré.</summary>
+    private static readonly NativeMethods.ConsoleCtrlHandler IgnoreCtrlC = _ => { OwnCtrlC.Set(); return true; };
+
     /// <summary>
     /// Le lanceur n'a pas de console : on s'attache temporairement à celle (invisible) d'UxPlay
-    /// pour lui envoyer Ctrl+C, en s'immunisant soi-même pendant l'opération.
+    /// pour lui envoyer Ctrl+C. Le lanceur reçoit aussi ce signal, avec un délai variable : il ne retire
+    /// sa protection qu'après l'avoir reçu, sinon Windows le ferme lui aussi (code 0xC000013A).
     /// </summary>
-    private bool TrySendCtrlC(Process p)
+    private static bool TrySendCtrlC(Process p)
     {
-        lock (typeof(NativeMethods))
+        lock (OwnCtrlC)
         {
             try
             {
                 if (!NativeMethods.AttachConsole((uint)p.Id)) return false;
-                NativeMethods.SetConsoleCtrlHandler(IntPtr.Zero, true);
-                var sent = NativeMethods.GenerateConsoleCtrlEvent(NativeMethods.CTRL_C_EVENT, 0);
-                NativeMethods.FreeConsole();
+                OwnCtrlC.Reset();
+                var sent = NativeMethods.SetConsoleCtrlHandler(IgnoreCtrlC, true)
+                    && NativeMethods.GenerateConsoleCtrlEvent(NativeMethods.CTRL_C_EVENT, 0);
                 if (sent) p.WaitForExit(5000);
+                var received = !sent || OwnCtrlC.Wait(2000);
+                NativeMethods.FreeConsole();
+                if (received) NativeMethods.SetConsoleCtrlHandler(IgnoreCtrlC, false);
                 return sent;
             }
             catch { return false; }
-            finally
-            {
-                // Indispensable : sinon les processus lancés ensuite hériteraient de "ignorer Ctrl+C".
-                NativeMethods.SetConsoleCtrlHandler(IntPtr.Zero, false);
-            }
         }
     }
 
