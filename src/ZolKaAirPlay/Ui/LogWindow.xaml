@@ -1,0 +1,50 @@
+<ui:GlassWindow x:Class="ZolKaAirPlay.Ui.LogWindow"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:ui="clr-namespace:ZolKaAirPlay.Ui"
+                 Title="Journal - ZolKaAirPlay" Width="820" Height="460" MinWidth="420" MinHeight="240"
+                 WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+  <DockPanel>
+    <DockPanel DockPanel.Dock="Top" Height="44" LastChildFill="False">
+      <TextBlock Text="Journal" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" Margin="20,0,0,0" />
+      <Button DockPanel.Dock="Right" Style="{StaticResource TitleButton}" Tag="close" Content="&#xE8BB;" ToolTip="Fermer" Click="OnCloseClick" />
+      <Button DockPanel.Dock="Right" Style="{StaticResource TitleButton}" Content="&#xE8C8;" FontSize="13" ToolTip="Copier le journal" Click="OnCopyClick" />
+    </DockPanel>
+    <Border Style="{StaticResource Card}" Margin="16,2,16,16" Padding="6,8">
+      <ListBox x:Name="List" Background="Transparent" BorderThickness="0" FontFamily="Cascadia Mono, Consolas" FontSize="12"
+               ScrollViewer.HorizontalScrollBarVisibility="Auto" VirtualizingPanel.VirtualizationMode="Recycling" SelectionMode="Extended">
+        <ListBox.ItemContainerStyle>
+          <Style TargetType="ListBoxItem">
+            <Setter Property="Template">
+              <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                  <Border x:Name="Bg" Background="Transparent" CornerRadius="4" Padding="8,1.5"><ContentPresenter /></Border>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsSelected" Value="True"><Setter TargetName="Bg" Property="Background" Value="{StaticResource GlassHover}" /></Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </Setter.Value>
+            </Setter>
+          </Style>
+        </ListBox.ItemContainerStyle>
+        <ListBox.ItemTemplate>
+          <DataTemplate>
+            <TextBlock Text="{Binding Text}">
+              <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                  <Setter Property="Foreground" Value="#E2E8F0" />
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding Level}" Value="Engine"><Setter Property="Foreground" Value="{StaticResource TextFaint}" /></DataTrigger>
+                    <DataTrigger Binding="{Binding Level}" Value="Ok"><Setter Property="Foreground" Value="{StaticResource Success}" /></DataTrigger>
+                    <DataTrigger Binding="{Binding Level}" Value="Warn"><Setter Property="Foreground" Value="{StaticResource Warning}" /></DataTrigger>
+                    <DataTrigger Binding="{Binding Level}" Value="Error"><Setter Property="Foreground" Value="{StaticResource Danger}" /></DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </TextBlock.Style>
+            </TextBlock>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </Border>
+  </DockPanel>
+</ui:GlassWindow>

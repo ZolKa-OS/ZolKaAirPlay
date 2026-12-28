@@ -7,15 +7,14 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
-    <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <AssemblyName>ZolKaAirPlay</AssemblyName>
     <RootNamespace>ZolKaAirPlay</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <Version>1.1.0</Version>
+    <Version>2.0.0</Version>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <Product>ZolKaAirPlay</Product>
     <Description>Récepteur AirPlay portable (lanceur UxPlay)</Description>
@@ -29,13 +28,40 @@
     <!-- Ne PAS extraire de DLL natives dans %TEMP% : tout reste sur la clé -->
     <IncludeNativeLibrariesForSelfExtract>false</IncludeNativeLibrariesForSelfExtract>
     <DebugType>none</DebugType>
-    <GenerateDocumentationFile>false</GenerateDocumentationFile>
-    <SatelliteResourceLanguages>fr;en</SatelliteResourceLanguages>
-    <InvariantGlobalization>false</InvariantGlobalization>
+    <SatelliteResourceLanguages>fr</SatelliteResourceLanguages>
   </PropertyGroup>
 
   <ItemGroup>
+    <Using Include="System.IO" />
+    <Resource Include="app.ico" />
     <InternalsVisibleTo Include="ZolKaAirPlay.Tests" />
   </ItemGroup>
+
+  <!--
+    Bibliothèques .NET jamais utilisées ici, retirées de l'exécutable autonome (WPF ne gère pas PublishTrimmed) :
+    WinForms, impression, bases de données, autres thèmes, débogage, réseau avancé...
+    Après un ajout ici, lancer l'exe publié et ouvrir toutes les fenêtres : un oubli ne se voit qu'à l'exécution.
+  -->
+  <Target Name="RetirerInutiles" AfterTargets="ResolveRuntimePackAssets">
+    <PropertyGroup>
+      <Inutiles>;
+        System.Windows.Forms;System.Windows.Forms.Design;System.Windows.Forms.Design.Editors;System.Windows.Forms.Primitives;WindowsFormsIntegration;
+        System.Drawing.Common;System.Drawing.Design;System.Design;Microsoft.VisualBasic;Microsoft.VisualBasic.Core;Microsoft.VisualBasic.Forms;Microsoft.CSharp;
+        ReachFramework;System.Printing;PresentationUI;System.Windows.Controls.Ribbon;UIAutomationClient;UIAutomationClientSideProviders;
+        PresentationFramework.Aero;PresentationFramework.Luna;PresentationFramework.Royale;
+        System.Data.Common;System.Transactions.Local;System.Private.DataContractSerialization;System.DirectoryServices;System.CodeDom;
+        System.Security.Cryptography.Xml;System.Security.Cryptography.Pkcs;System.Diagnostics.EventLog.Messages;System.Formats.Tar;
+        System.Linq.Parallel;System.Threading.Tasks.Dataflow;System.Net.HttpListener;System.Net.Mail;System.Net.Quic;msquic;
+        Microsoft.DiaSymReader.Native.amd64;mscordaccore;mscordbi;clrgc;clretwrc;</Inutiles>
+      <Inutiles>$([System.Text.RegularExpressions.Regex]::Replace($(Inutiles), "\s", ""))</Inutiles>
+    </PropertyGroup>
+    <ItemGroup>
+      <RuntimePackAsset><Bibliotheque>$([System.String]::Copy('%(Filename)').Replace('.resources', ''))</Bibliotheque></RuntimePackAsset>
+      <_Retire Include="@(RuntimePackAsset)" Condition="$(Inutiles.Contains(';%(Bibliotheque);')) Or $([System.String]::Copy('%(Filename)').StartsWith('mscordaccore_'))" />
+      <RuntimePackAsset Remove="@(_Retire)" />
+      <ReferenceCopyLocalPaths Remove="@(_Retire)" />
+    </ItemGroup>
+    <Message Importance="high" Text="Bibliothèques retirées : @(_Retire->Count()), gardées : @(RuntimePackAsset->Count())" />
+  </Target>
 
 </Project>

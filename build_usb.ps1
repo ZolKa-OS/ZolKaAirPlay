@@ -8,7 +8,8 @@
     3. Télécharge UxPlay (commit figé), le patche (sortie console non tamponnée) et le compile
        en binaire portable (-DNO_MARCH_NATIVE=ON : fonctionne sur tout CPU x64), avec le répondeur
        mDNS intégré (UxPlay >= 1.74) : PAS besoin d'Apple Bonjour sur le PC cible.
-    4. Copie uxplay.exe + toutes les DLL nécessaires (résolution récursive via ntldd) + plugins GStreamer.
+    4. Compile un FFmpeg réduit aux 4 décodeurs utiles (celui de MSYS2 et ses dépendances pèsent > 100 Mo),
+       puis copie uxplay.exe, les plugins GStreamer utilisés et leurs DLL, rien d'autre.
     5. Publie le lanceur C# .NET 8 en exécutable unique autonome.
     6. Vérifie que le moteur démarre SANS MSYS2 dans le PATH (test d'autonomie).
 
@@ -20,12 +21,13 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$OutDir    = '',   # défaut : .\dist\ZolKaAirPlay
+    [string]$OutDir    = '',   # défaut : .\dist
     [string]$WorkDir   = '',   # défaut : .\build
     # Commit UxPlay 1.74 (master du 2026-11-06) : premier code avec mDNS intégré (lib/mdnsd).
     [string]$UxPlayRef = '05b0275cb1b726592700e47a6e0307544b3d3a52',
     [switch]$SkipEngine,
     [switch]$SkipLauncher,
+    [switch]$SkipPackages,     # ne met pas à jour MSYS2 (recompilation rapide du moteur)
     [switch]$Clean
 )
 
@@ -36,7 +38,7 @@ $ProgressPreference    = 'SilentlyContinue'   # Invoke-WebRequest x10 plus rapid
 
 # PowerShell 5.1 : $PSScriptRoot n'est pas encore défini dans les valeurs par défaut de param()
 $ScriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
-if (-not $OutDir)  { $OutDir  = Join-Path $ScriptDir 'dist\ZolKaAirPlay' }
+if (-not $OutDir)  { $OutDir  = Join-Path $ScriptDir 'dist' }
 if (-not $WorkDir) { $WorkDir = Join-Path $ScriptDir 'build' }
 $OutDir  = [IO.Path]::GetFullPath($OutDir)
 $WorkDir = [IO.Path]::GetFullPath($WorkDir)
@@ -59,8 +61,16 @@ $MsysPackages = @(
     'mingw-w64-ucrt-x86_64-gst-plugins-good',
     'mingw-w64-ucrt-x86_64-gst-plugins-bad',
     'mingw-w64-ucrt-x86_64-gst-libav',
-    'mingw-w64-ucrt-x86_64-ntldd'
+    'mingw-w64-ucrt-x86_64-nasm',
+    'make'
 )
+
+# Seuls plugins copiés : ceux du pipeline d'UxPlay (renderers\*.c) et les sorties proposées par le lanceur
+$GstPlugins = @('app','coreelements','playback','typefindfunctions','autodetect','videoparsersbad','videoconvertscale','libav',
+                'audioconvert','audioresample','volume','level','d3d11','d3d12','wasapi','directsound')
+
+$FfmpegVersion = '9.0.2'   # même version majeure que le paquet MSYS2 utilisé par gst-libav
+$FfmpegSha256  = '8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e'
 
 # Éléments GStreamer réellement utilisés par UxPlay (renderers/*.c) + sorties Windows
 $RequiredElements = @('appsrc','queue','decodebin','h264parse','h265parse','videoconvert','avdec_aac','avdec_alac',
@@ -117,7 +127,6 @@ New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
 $RtBin     = Join-Path $OutDir 'runtime\bin'
 $RtPlugins = Join-Path $OutDir 'runtime\lib\gstreamer-1.0'
-$RtLibexec = Join-Path $OutDir 'runtime\libexec\gstreamer-1.0'
 $RtLic     = Join-Path $OutDir 'runtime\licenses'
 
 if (-not $SkipEngine) {
@@ -135,11 +144,13 @@ if (-not $SkipEngine) {
 
     # ── 2. Paquets ────────────────────────────────────────────────────────────
     Write-Step "Mise à jour MSYS2 et installation des paquets (peut prendre 10-20 min la 1re fois)"
+    if (-not $SkipPackages) {
     # 1er passage : met à jour le cœur (pacman/msys2-runtime) et peut s'interrompre -> 2e passage.
     Invoke-Msys 'pacman -Syuu --noconfirm --disable-download-timeout' -IgnoreExitCode
     Invoke-Msys 'pacman -Syuu --noconfirm --disable-download-timeout'
     Invoke-Msys ("pacman -S --needed --noconfirm --disable-download-timeout " + ($MsysPackages -join ' '))
     Write-Ok "Paquets installés"
+    }
 
     # ── 3. Sources UxPlay ─────────────────────────────────────────────────────
     Write-Step "Sources UxPlay ($UxPlayRef)"
@@ -161,6 +172,31 @@ if (-not $SkipEngine) {
         [IO.File]::WriteAllText($mainCpp, $code, $Utf8NoBom)
         Write-Ok "Patch sortie non tamponnée appliqué"
     }
+    # Patch : commandes du lanceur sur l'entrée standard (rotation en direct), voir engine\zolka_control.h
+    $rendererC = Join-Path $src 'renderers\video_renderer.c'
+    Copy-Item (Join-Path $ScriptDir 'engine\zolka_control.h') (Join-Path $src 'renderers') -Force
+    $code = [IO.File]::ReadAllText($rendererC)
+    if ($code -notmatch 'zolka_control') {
+        $decl  = 'static logger_t *logger = NULL;'
+        $entry = '    /* videosink choices that are auto */'
+        foreach ($m in $decl, $entry) {
+            if ($code.IndexOf($m) -lt 0) { throw "Patch impossible : '$m' introuvable dans video_renderer.c." }
+        }
+        $code = $code.Replace($decl, "$decl`nstatic void zolka_control_start(void);")
+        $code = $code.Replace($entry, "    zolka_control_start();`n$entry") + "`n#include `"zolka_control.h`"`n"
+        [IO.File]::WriteAllText($rendererC, $code, $Utf8NoBom)
+        Write-Ok "Patch commandes du lanceur appliqué"
+    }
+    # Patch : annonce la taille de l'image à chaque rotation de l'appareil
+    if ($code -notmatch 'zolka_watch_size') {
+        $decl  = 'static logger_t *logger = NULL;'
+        $entry = '    renderer = renderer_used;'
+        if ($code.IndexOf($entry) -lt 0) { throw "Patch impossible : '$entry' introuvable dans video_renderer.c." }
+        $code = $code.Replace($decl, "$decl`nstatic void zolka_watch_size(GstElement *pipeline);")
+        $code = $code.Replace($entry, "$entry`n    zolka_watch_size(renderer->pipeline);")
+        [IO.File]::WriteAllText($rendererC, $code, $Utf8NoBom)
+        Write-Ok "Patch taille de l'image appliqué"
+    }
     if ([IO.File]::ReadAllText((Join-Path $src 'CMakeLists.txt')) -notmatch 'lib/mdnsd') {
         throw "Cette version d'UxPlay n'a pas le mDNS intégré (lib/mdnsd). Utilisez un commit >= 1.74."
     }
@@ -180,54 +216,72 @@ strip build/uxplay.exe
     if (-not (Test-Path $uxExe)) { throw "uxplay.exe non produit." }
     Write-Ok "uxplay.exe compilé"
 
+    Write-Step "FFmpeg $FfmpegVersion réduit (AAC, ALAC, H.264, H.265)"
+    $ffDir = Join-Path $WorkDir "ffmpeg-min-$FfmpegVersion"
+    if (-not (Test-Path (Join-Path $ffDir 'bin'))) {
+        $ffTar = Join-Path $WorkDir "ffmpeg-$FfmpegVersion.tar.xz"
+        Save-Download "https://ffmpeg.org/releases/ffmpeg-$FfmpegVersion.tar.xz" $ffTar
+        if ((Get-FileHash $ffTar -Algorithm SHA256).Hash -ne $FfmpegSha256) { throw "FFmpeg : somme de contrôle incorrecte." }
+        $ffSh = @'
+set -euo pipefail
+cd "$(cygpath -u '__WORK__')"
+rm -rf ffmpeg-__VER__
+tar -xf ffmpeg-__VER__.tar.xz
+cd ffmpeg-__VER__
+./configure --prefix="$(cygpath -m '__DEST__')" --target-os=mingw32 --arch=x86_64 --cc=gcc \
+  --enable-shared --disable-static --disable-programs --disable-doc --disable-debug --disable-network \
+  --disable-autodetect --disable-everything --enable-decoder=aac,alac,h264,hevc --enable-parser=aac,h264,hevc >/dev/null
+make -j"$(nproc)" >/dev/null
+make install >/dev/null
+cd .. && rm -rf ffmpeg-__VER__
+'@
+        Invoke-Msys $ffSh.Replace('__WORK__', $WorkDir).Replace('__DEST__', $ffDir).Replace('__VER__', $FfmpegVersion)
+    }
+    Write-Ok "FFmpeg réduit prêt"
+
     # ── 5. Déploiement du moteur ──────────────────────────────────────────────
     Write-Step "Assemblage du moteur portable"
     if (Test-Path (Join-Path $OutDir 'runtime')) { Remove-Item (Join-Path $OutDir 'runtime') -Recurse -Force }
-    New-Item -ItemType Directory -Force -Path $RtBin, $RtPlugins, $RtLibexec, $RtLic | Out-Null
+    New-Item -ItemType Directory -Force -Path $RtBin, $RtPlugins, $RtLic | Out-Null
 
     Copy-Item $uxExe $RtBin
-    Copy-Item (Join-Path $Ucrt 'bin\gst-inspect-1.0.exe') $RtBin      # outil de diagnostic
-    Copy-Item (Join-Path $Ucrt 'libexec\gstreamer-1.0\gst-plugin-scanner.exe') $RtLibexec
-    Copy-Item (Join-Path $Ucrt 'lib\gstreamer-1.0\*.dll') $RtPlugins
+    foreach ($n in $GstPlugins) { Copy-Item (Join-Path $Ucrt "lib\gstreamer-1.0\libgst$n.dll") $RtPlugins }
 
-    # Fermeture transitive des DLL (uxplay + outils + plugins), limitée à ucrt64\bin
-    $ucrtBin = (Join-Path $Ucrt 'bin').TrimEnd('\') + '\'
-    $ntldd   = Join-Path $Ucrt 'bin\ntldd.exe'
-    $oldPath = $env:PATH
-    $env:PATH = (Join-Path $Ucrt 'bin') + ';' + $env:PATH
-    $targets = @( (Join-Path $RtBin 'uxplay.exe'), (Join-Path $RtBin 'gst-inspect-1.0.exe'),
-                  (Join-Path $RtLibexec 'gst-plugin-scanner.exe') ) +
-               @(Get-ChildItem $RtPlugins -Filter *.dll | ForEach-Object { $_.FullName })
-    $deps = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
-    $ErrorActionPreference = 'Continue'   # ntldd signale sur stderr les DLL système non résolues : sans gravité
-    for ($i = 0; $i -lt $targets.Count; $i += 25) {
-        $batch = $targets[$i..([Math]::Min($i + 24, $targets.Count - 1))]
-        $out = & $ntldd -R @batch 2>$null
-        foreach ($line in $out) {
-            if ($line -match '=>\s+(.+?\.dll)\s+\(0x') {
-                $p = $Matches[1].Trim()
-                if ($p.StartsWith($ucrtBin, [StringComparison]::OrdinalIgnoreCase)) { [void]$deps.Add($p) }
+    # DLL nécessaires, et elles seules : on suit les imports de proche en proche. FFmpeg réduit d'abord, puis MSYS2 ;
+    # ce qui n'est dans aucun des deux appartient à Windows.
+    $objdump = Join-Path $Ucrt 'bin\objdump.exe'
+    $queue = New-Object 'System.Collections.Generic.Queue[string]'
+    $seen  = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    $queue.Enqueue((Join-Path $RtBin 'uxplay.exe'))
+    Get-ChildItem $RtPlugins -Filter *.dll | ForEach-Object { $queue.Enqueue($_.FullName) }
+    while ($queue.Count -gt 0) {
+        foreach ($line in & $objdump -p $queue.Dequeue()) {
+            if ($line -notmatch 'DLL Name:\s+(\S+)' -or -not $seen.Add($Matches[1])) { continue }
+            foreach ($dir in (Join-Path $ffDir 'bin'), (Join-Path $Ucrt 'bin')) {
+                $dll = Join-Path $dir $Matches[1]
+                if (Test-Path $dll) { Copy-Item $dll $RtBin; $queue.Enqueue((Join-Path $RtBin $Matches[1])); break }
             }
         }
     }
-    $ErrorActionPreference = 'Stop'
-    $env:PATH = $oldPath
-    if ($deps.Count -eq 0) { throw "ntldd n'a résolu aucune DLL : vérifiez le paquet mingw-w64-ucrt-x86_64-ntldd." }
-    foreach ($d in $deps) { Copy-Item $d $RtBin -Force }
-    Write-Ok ("{0} DLL copiées dans runtime\bin, {1} plugins GStreamer" -f $deps.Count, (Get-ChildItem $RtPlugins -Filter *.dll).Count)
+    & (Join-Path $Ucrt 'bin\strip.exe') --strip-unneeded (Get-ChildItem $RtBin, $RtPlugins -Filter *.dll).FullName
+    Write-Ok ("{0} DLL, {1} plugins GStreamer" -f (Get-ChildItem $RtBin -Filter *.dll).Count, $GstPlugins.Count)
 
     # Licences (UxPlay = GPLv3 : le code source correspondant est sur GitHub au commit indiqué)
     Copy-Item (Join-Path $src 'LICENSE') (Join-Path $RtLic 'UxPlay-LICENSE.txt') -ErrorAction SilentlyContinue
     Set-Content -Path (Join-Path $RtLic 'SOURCES.txt') -Encoding UTF8 -Value @"
 UxPlay  : https://github.com/FDH2/UxPlay/tree/$UxPlayRef  (GPL-3.0)
-GStreamer, FFmpeg (gst-libav), GLib, OpenSSL, libplist : paquets MSYS2 UCRT64 https://packages.msys2.org
+          modifié par build_usb.ps1 et engine\zolka_control.h (dépôt ZolKaAirPlay)
+FFmpeg  : https://ffmpeg.org/releases/ffmpeg-$FfmpegVersion.tar.xz  (LGPL-2.1, options dans build_usb.ps1)
+GStreamer, GLib, OpenSSL, libplist : paquets MSYS2 UCRT64 https://packages.msys2.org
 Construit le $(Get-Date -Format 'yyyy-MM-dd HH:mm') par build_usb.ps1
 "@
 
     # ── 6. Test d'autonomie (PATH sans MSYS2, registre GStreamer temporaire) ─
     Write-Step "Test d'autonomie du moteur (sans MSYS2 dans le PATH)"
+    $inspect = Join-Path $RtBin 'gst-inspect-1.0.exe'   # retiré après le test
+    Copy-Item (Join-Path $Ucrt 'bin\gst-inspect-1.0.exe') $inspect
     $saved = @{}
-    foreach ($k in 'PATH','GST_PLUGIN_SYSTEM_PATH_1_0','GST_PLUGIN_PATH_1_0','GST_REGISTRY_1_0','GST_PLUGIN_SCANNER_1_0') {
+    foreach ($k in 'PATH','GST_PLUGIN_SYSTEM_PATH_1_0','GST_PLUGIN_PATH_1_0','GST_REGISTRY_1_0','GST_REGISTRY_FORK') {
         $saved[$k] = [Environment]::GetEnvironmentVariable($k, 'Process')
     }
     $testReg = Join-Path $WorkDir 'test-registry.bin'
@@ -237,7 +291,7 @@ Construit le $(Get-Date -Format 'yyyy-MM-dd HH:mm') par build_usb.ps1
         $env:GST_PLUGIN_SYSTEM_PATH_1_0 = $RtPlugins
         $env:GST_PLUGIN_PATH_1_0 = ''
         $env:GST_REGISTRY_1_0 = $testReg
-        $env:GST_PLUGIN_SCANNER_1_0 = Join-Path $RtLibexec 'gst-plugin-scanner.exe'
+        $env:GST_REGISTRY_FORK = 'no'
 
         $ErrorActionPreference = 'Continue'
         & (Join-Path $RtBin 'uxplay.exe') -h | Out-Null
@@ -246,11 +300,11 @@ Construit le $(Get-Date -Format 'yyyy-MM-dd HH:mm') par build_usb.ps1
 
         $missing = @()
         foreach ($e in $RequiredElements) {
-            & (Join-Path $RtBin 'gst-inspect-1.0.exe') --exists $e
+            & $inspect --exists $e
             if ($LASTEXITCODE -eq 0) { Write-Ok "élément $e" } else { $missing += $e }
         }
         foreach ($e in $OptionalElements) {
-            & (Join-Path $RtBin 'gst-inspect-1.0.exe') --exists $e
+            & $inspect --exists $e
             if ($LASTEXITCODE -eq 0) { Write-Ok "élément $e (optionnel)" } else { Write-Warn2 "élément optionnel absent : $e" }
         }
         $ErrorActionPreference = 'Stop'
@@ -258,7 +312,7 @@ Construit le $(Get-Date -Format 'yyyy-MM-dd HH:mm') par build_usb.ps1
     }
     finally {
         foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k], 'Process') }
-        Remove-Item $testReg -Force -ErrorAction SilentlyContinue
+        Remove-Item $testReg, $inspect -Force -ErrorAction SilentlyContinue
     }
 }
 
@@ -266,31 +320,14 @@ if (-not $SkipLauncher) {
     # ── 7. Lanceur .NET 8 autonome ────────────────────────────────────────────
     Write-Step "Publication du lanceur (.NET 8, autonome, mono-fichier)"
     $dotnet = Get-DotNet
-    $pub = Join-Path $WorkDir 'publish'
-    if (Test-Path $pub) { Remove-Item $pub -Recurse -Force }
     $ErrorActionPreference = 'Continue'
-    & $dotnet publish $LauncherProj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o $pub -nologo
+    & $dotnet publish $LauncherProj -c Release -r win-x64 --self-contained true -o $OutDir -nologo
     $code = $LASTEXITCODE
     $ErrorActionPreference = 'Stop'
     if ($code -ne 0) { throw "dotnet publish a échoué ($code)." }
     Copy-Item (Join-Path $ScriptDir 'LICENSE') (Join-Path $OutDir 'LICENSE.txt') -Force
-    Copy-Item (Join-Path $pub '*') $OutDir -Recurse -Force
     Write-Ok "ZolKaAirPlay.exe copié"
 }
 
-# ── 8. Fichiers d'accompagnement ─────────────────────────────────────────────
-Set-Content -Path (Join-Path $OutDir 'LISEZMOI.txt') -Encoding UTF8 -Value @"
-ZolKaAirPlay - récepteur AirPlay portable (Recopie de l'écran iPhone/iPad -> PC Windows 10/11 x64)
-
-1. Double-cliquez ZolKaAirPlay.exe (accepter l'invite UAC : le pare-feu doit être configuré).
-2. Cliquez « Démarrer » (le code PIN est affiché en haut de la fenêtre).
-3. iPhone : Centre de contrôle > Recopie de l'écran > choisissez le nom affiché, puis saisissez le code PIN (la première fois).
-
-Tout est stocké dans ce dossier : settings.json (réglages), logs\ (journaux), data\ (cache GStreamer).
-Rien n'est écrit dans le registre ni dans AppData. Aucune installation de Bonjour/iTunes n'est requise.
-Alt+Entrée bascule le plein écran avec la sortie vidéo Direct3D 12.
-"@
-
 $size = (Get-ChildItem $OutDir -Recurse -File | Measure-Object Length -Sum).Sum / 1MB
-Write-Host ("`nTerminé : {0}  ({1:N0} Mo)" -f $OutDir, $size) -ForegroundColor Green
-Write-Host "Copiez ce dossier tel quel à la racine de la clé USB."
+Write-Host ("`nTerminé : {0}  ({1:N0} Mo). Copiez ce dossier où vous voulez." -f $OutDir, $size) -ForegroundColor Green

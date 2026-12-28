@@ -20,12 +20,11 @@ public sealed class PortablePaths
         return new PortablePaths(root.TrimEnd(Path.DirectorySeparatorChar));
     }
 
-    /// <summary>Préfixe MinGW relocalisable : runtime\bin, runtime\lib\gstreamer-1.0, runtime\libexec.</summary>
+    /// <summary>Préfixe MinGW relocalisable : runtime\bin, runtime\lib\gstreamer-1.0.</summary>
     public string RuntimeDir => Path.Combine(Root, "runtime");
     public string RuntimeBin => Path.Combine(RuntimeDir, "bin");
     public string UxPlayExe => Path.Combine(RuntimeBin, "uxplay.exe");
     public string GstPluginDir => Path.Combine(RuntimeDir, "lib", "gstreamer-1.0");
-    public string GstPluginScanner => Path.Combine(RuntimeDir, "libexec", "gstreamer-1.0", "gst-plugin-scanner.exe");
 
     /// <summary>Données modifiables (cache GStreamer, HOME factice de UxPlay).</summary>
     public string DataDir => Path.Combine(Root, "data");
@@ -34,6 +33,7 @@ public sealed class PortablePaths
     public const string TrustedDevicesFileName = "trusted-devices.txt";
     /// <summary>Appareils ayant saisi le bon PIN (registre -reg d'UxPlay).</summary>
     public string TrustedDevices => Path.Combine(DataDir, TrustedDevicesFileName);
+    public string CapturesDir => Path.Combine(Root, "captures");
     public string LogsDir => Path.Combine(Root, "logs");
     public string SettingsFile => Path.Combine(Root, "settings.json");
 

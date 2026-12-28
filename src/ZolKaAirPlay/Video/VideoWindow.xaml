@@ -1,0 +1,14 @@
+<Window x:Class="ZolKaAirPlay.Video.VideoWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:video="clr-namespace:ZolKaAirPlay.Video"
+        Title="ZolKaAirPlay" WindowStyle="None" ResizeMode="CanResize" MinWidth="120" MinHeight="120"
+        UseLayoutRounding="True" Background="{StaticResource WindowBackdrop}">
+  <Grid x:Name="Stage" Background="Transparent">
+    <!-- Cadre : simple liseré de verre, ou contour façon iPhone -->
+    <Border x:Name="Bezel" HorizontalAlignment="Center" VerticalAlignment="Center" Background="#08090C"
+            BorderBrush="{StaticResource GlassBorder}">
+      <video:VideoHost x:Name="Host" HorizontalAlignment="Center" VerticalAlignment="Center" />
+    </Border>
+  </Grid>
+</Window>

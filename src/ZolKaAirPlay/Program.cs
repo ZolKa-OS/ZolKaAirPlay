@@ -1,6 +1,9 @@
 using System.Diagnostics;
 using System.Security.Principal;
 using System.Text;
+using System.Windows;
+using ZolKaAirPlay.Ui;
+using ZolKaAirPlay.Video;
 
 namespace ZolKaAirPlay;
 
@@ -12,8 +15,6 @@ internal static class Program
         // Pages de code OEM (sortie de netsh en français, etc.)
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
-        ApplicationConfiguration.Initialize();
-
         // Le manifeste demande l'élévation ; filet de sécurité si l'exe a été lancé sans (ex: UAC désactivé côté manifeste)
         if (!IsAdministrator())
         {
@@ -23,8 +24,7 @@ internal static class Program
             }
             catch
             {
-                MessageBox.Show("Les droits administrateur sont nécessaires pour configurer le pare-feu Windows.",
-                    "ZolKaAirPlay", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                Alert("Les droits administrateur sont nécessaires pour configurer le pare-feu Windows.", MessageBoxImage.Error);
             }
             return 2;
         }
@@ -33,8 +33,7 @@ internal static class Program
         using var mutex = new Mutex(true, @"Local\ZolKaAirPlay.SingleInstance", out var firstInstance);
         if (!firstInstance)
         {
-            MessageBox.Show("ZolKaAirPlay est déjà lancé (voir la zone de notification, près de l'horloge).",
-                "ZolKaAirPlay", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            Alert("ZolKaAirPlay est déjà lancé (voir la zone de notification, près de l'horloge).", MessageBoxImage.Information);
             return 1;
         }
 
@@ -45,21 +44,49 @@ internal static class Program
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"Le dossier {paths.Root} n'est pas accessible en écriture :\n{ex.Message}\n\n" +
-                            "Retirez la protection en écriture de la clé USB.", "ZolKaAirPlay",
-                MessageBoxButtons.OK, MessageBoxIcon.Error);
+            Alert($"Le dossier {paths.Root} n'est pas accessible en écriture :\n{ex.Message}\n\n" +
+                  "Retirez la protection en écriture de la clé USB.", MessageBoxImage.Error);
             return 3;
         }
 
         var log = new Logger(paths.LogsDir);
-        var settings = LauncherSettings.Load(paths.SettingsFile, log);
-
-        Application.ThreadException += (_, e) => log.Error("Exception UI : " + e.Exception);
         AppDomain.CurrentDomain.UnhandledException += (_, e) => log.Error("Exception fatale : " + e.ExceptionObject);
 
-        Application.Run(new MainForm(paths, settings, log));
-        return 0;
+        var app = CreateApplication();
+        app.DispatcherUnhandledException += (_, e) =>
+        {
+            log.Error("Exception UI : " + e.Exception);
+            e.Handled = true;
+        };
+
+        var server = new ServerController(paths, LauncherSettings.Load(paths.SettingsFile, log), log);
+        server.ForgetDevices();
+        var window = new MainWindow(server, new LogBuffer(log));
+        using var video = VideoController.For(server);
+        window.FrameChanged += video.ApplyFrame;
+        window.Closed += (_, _) => app.Shutdown();
+        app.SessionEnding += (_, _) => window.CloseNow();
+
+        window.Show();
+        log.Info($"ZolKaAirPlay démarré depuis {paths.Root}");
+        log.Info($"Moteur : {(File.Exists(paths.UxPlayExe) ? paths.UxPlayExe : "ABSENT - lancez build_usb.ps1")}");
+        if (server.Settings.AutoStartServer) window.OnToggleClick(window, new RoutedEventArgs());
+        return app.Run();
     }
+
+    /// <summary>Application WPF avec le thème chargé (utilisée aussi par les tests).</summary>
+    internal static Application CreateApplication()
+    {
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        app.Resources.MergedDictionaries.Add(new ResourceDictionary
+        {
+            Source = new Uri("pack://application:,,,/ZolKaAirPlay;component/Ui/Theme.xaml"),
+        });
+        return app;
+    }
+
+    private static void Alert(string text, MessageBoxImage icon) =>
+        MessageBox.Show(text, "ZolKaAirPlay", MessageBoxButton.OK, icon);
 
     private static bool IsAdministrator()
     {

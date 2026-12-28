@@ -32,6 +32,10 @@ public sealed class UxPlayHost : IDisposable
     public event Action<string?>? ClientChanged;
     /// <summary>Un appareil inconnu attend le code PIN.</summary>
     public event Action? PinRequested;
+    /// <summary>Taille de l'image reçue : à la connexion, puis à chaque rotation de l'appareil.</summary>
+    public event Action<int, int>? VideoSizeChanged;
+    /// <summary>PID du moteur en cours, null s'il est arrêté.</summary>
+    public int? EngineProcessId { get; private set; }
 
     public UxPlayHost(PortablePaths paths, Logger log)
     {
@@ -60,7 +64,6 @@ public sealed class UxPlayHost : IDisposable
             "-as", s.AudioSink,
         };
         if (s.LowLatency) { args.Add("-vsync"); args.Add("no"); } // rendu immédiat, sans attendre l'horloge audio
-        if (s.Fullscreen) args.Add("-fs");
         if (s.AllowTakeover) args.Add("-nohold");
         if (s.DebugLog) args.Add("-d");
         if (s.PinEnabled)
@@ -97,6 +100,9 @@ public sealed class UxPlayHost : IDisposable
                 WorkingDirectory = _paths.DataDir,
                 UseShellExecute = false,
                 CreateNoWindow = true,
+                // La fenêtre vidéo de GStreamer naît cachée : VideoController l'intègre avant de l'afficher
+                WindowStyle = ProcessWindowStyle.Hidden,
+                RedirectStandardInput = true,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 StandardOutputEncoding = new UTF8Encoding(false),
@@ -130,6 +136,7 @@ public sealed class UxPlayHost : IDisposable
             p.BeginOutputReadLine();
             p.BeginErrorReadLine();
             _proc = p;
+            EngineProcessId = p.Id;
             _log.Ok($"Serveur AirPlay démarré (PID {p.Id}) : « {settings.EffectiveName} ».");
             SetState(ServerState.Running);
             return true;
@@ -144,19 +151,16 @@ public sealed class UxPlayHost : IDisposable
         // runtime\bin en premier : nos DLL priment sur d'éventuelles DLL GStreamer/GTK installées sur le PC hôte
         env["PATH"] = _paths.RuntimeBin + ";" + Environment.GetFolderPath(Environment.SpecialFolder.System) + ";" + sysPath;
 
-        // GStreamer : plugins et scanner embarqués uniquement, registre (cache) écrit sur la clé
+        // GStreamer : plugins embarqués uniquement, registre (cache) écrit sur la clé
         env["GST_PLUGIN_SYSTEM_PATH_1_0"] = _paths.GstPluginDir;
         env["GST_PLUGIN_SYSTEM_PATH"] = _paths.GstPluginDir;
         env["GST_PLUGIN_PATH_1_0"] = "";
         env["GST_PLUGIN_PATH"] = "";
         env["GST_REGISTRY_1_0"] = _paths.GstRegistry;
         env["GST_REGISTRY"] = _paths.GstRegistry;
-        if (File.Exists(_paths.GstPluginScanner))
-        {
-            env["GST_PLUGIN_SCANNER_1_0"] = _paths.GstPluginScanner;
-            env["GST_PLUGIN_SCANNER"] = _paths.GstPluginScanner;
-        }
+        env["GST_REGISTRY_FORK"] = "no"; // pas de gst-plugin-scanner : nos quelques plugins se lisent directement
         env["GST_DEBUG_NO_COLOR"] = "1";
+        env["__COMPAT_LAYER"] = "HighDpiAware"; // vidéo nette et bien dimensionnée au-delà de 100 % d'échelle
         if (s.DebugLog) env["GST_DEBUG"] = "2";
         else env.Remove("GST_DEBUG");
 
@@ -174,15 +178,20 @@ public sealed class UxPlayHost : IDisposable
         if (string.IsNullOrWhiteSpace(line)) return;
         EngineEvent ev;
         string? device;
-        lock (_client) { ev = _client.Process(line); device = _client.Device; }
+        (int Width, int Height) size;
+        lock (_client) { ev = _client.Process(line); device = _client.Device; size = _client.VideoSize; }
         switch (ev)
         {
             case EngineEvent.PinRequested:
                 _log.Info("Un appareil demande le code PIN (affiché dans la fenêtre).");
                 PinRequested?.Invoke();
                 return;
-            case EngineEvent.PinArt:
-                return; // dessin ASCII du PIN : inutile, et le code ne doit pas finir dans le journal
+            case EngineEvent.PinSecret:
+                return; // le code ne doit pas finir dans le journal
+            case EngineEvent.VideoSize:
+                _log.Engine(line);
+                VideoSizeChanged?.Invoke(size.Width, size.Height);
+                return;
             case EngineEvent.Connected:
                 _log.Ok(line);
                 ClientChanged?.Invoke(device);
@@ -195,6 +204,11 @@ public sealed class UxPlayHost : IDisposable
         }
 
         var l = line.ToLowerInvariant();
+        if (l.Contains("output window was closed"))
+        {
+            _log.Info("Fenêtre vidéo fermée : l'appareil est déconnecté, le serveur reste en attente.");
+            return;
+        }
         if (l.Contains("mdnsresponder") && l.Contains("failed"))
         {
             _log.Error(line);
@@ -223,6 +237,7 @@ public sealed class UxPlayHost : IDisposable
             if (!ReferenceEquals(_proc, p)) return; // ancien processus
             expected = _stopRequested;
             _proc = null;
+            EngineProcessId = null;
         }
         lock (_client) _client.Reset();
         ClientChanged?.Invoke(null);
@@ -263,6 +278,21 @@ public sealed class UxPlayHost : IDisposable
         }
     }
 
+    /// <summary>Commande sur l'entrée standard du moteur (voir engine/zolka_control.h). Sans effet s'il est arrêté.</summary>
+    public void Send(string command)
+    {
+        lock (_sync)
+        {
+            if (_proc == null) return;
+            try
+            {
+                _proc.StandardInput.WriteLine(command);
+                _proc.StandardInput.Flush();
+            }
+            catch (Exception ex) { _log.Warn($"Commande « {command} » non transmise : {ex.Message}"); }
+        }
+    }
+
     /// <summary>Arrêt propre (Ctrl+C) puis forcé. Bloquant (max ~6 s).</summary>
     public void Stop()
     {
@@ -292,7 +322,7 @@ public sealed class UxPlayHost : IDisposable
     }
 
     /// <summary>
-    /// Le lanceur (WinForms) n'a pas de console : on s'attache temporairement à celle (invisible) d'UxPlay
+    /// Le lanceur n'a pas de console : on s'attache temporairement à celle (invisible) d'UxPlay
     /// pour lui envoyer Ctrl+C, en s'immunisant soi-même pendant l'opération.
     /// </summary>
     private bool TrySendCtrlC(Process p)

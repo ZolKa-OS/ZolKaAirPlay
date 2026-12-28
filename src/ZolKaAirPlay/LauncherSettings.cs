@@ -15,15 +15,22 @@ public sealed class LauncherSettings
     /// <summary>"720p", "1080p", "1440p" ou "2160p".</summary>
     public string Resolution { get; set; } = "1080p";
 
-    /// <summary>Images/seconde demandées à l'iPhone (30 ou 60).</summary>
+    /// <summary>Images/seconde demandées à l'iPhone (30, 60 ou 120). C'est un maximum : l'appareil peut envoyer moins.</summary>
     public int Fps { get; set; } = 60;
 
     /// <summary>Faible latence : -vsync no (la vidéo n'attend plus l'horloge audio).</summary>
     public bool LowLatency { get; set; } = true;
 
+    /// <summary>Ouvrir la vidéo directement en plein écran.</summary>
     public bool Fullscreen { get; set; }
 
-    /// <summary>d3d11videosink (compatibilité max), d3d12videosink (Alt+Entrée = plein écran), autovideosink.</summary>
+    /// <summary>Entourer la vidéo d'un cadre façon iPhone (sinon, fine bordure).</summary>
+    public bool PhoneFrame { get; set; }
+
+    /// <summary>Garder la fenêtre vidéo au premier plan.</summary>
+    public bool VideoOnTop { get; set; }
+
+    /// <summary>d3d11videosink (compatibilité max), d3d12videosink, autovideosink.</summary>
     public string VideoSink { get; set; } = "d3d11videosink";
 
     /// <summary>wasapisink, directsoundsink ou "0" (pas de son).</summary>
@@ -108,7 +115,7 @@ public sealed class LauncherSettings
     public void Normalize()
     {
         if (Resolution is not ("720p" or "1080p" or "1440p" or "2160p")) Resolution = "1080p";
-        if (Fps is not (30 or 60)) Fps = 60;
+        if (Fps is not (30 or 60 or 120)) Fps = 60;
         if (string.IsNullOrWhiteSpace(VideoSink)) VideoSink = "d3d11videosink";
         if (string.IsNullOrWhiteSpace(AudioSink)) AudioSink = "wasapisink";
         ReceiverName ??= "";

@@ -1,0 +1,29 @@
+<Window x:Class="ZolKaAirPlay.Video.ControlPill"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Commandes vidéo" WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" Background="Transparent"
+        ShowInTaskbar="False" ShowActivated="False" SizeToContent="WidthAndHeight" UseLayoutRounding="True" Opacity="0"
+        FontFamily="{StaticResource UiFont}">
+  <StackPanel>
+    <Border x:Name="ToastBox" Visibility="Collapsed" HorizontalAlignment="Center" Margin="0,0,0,8" Padding="12,6" CornerRadius="12"
+            Background="#D912121A" BorderBrush="{StaticResource GlassBorder}" BorderThickness="1">
+      <TextBlock x:Name="ToastText" Foreground="White" FontSize="12" />
+    </Border>
+    <Border HorizontalAlignment="Center" Background="#C712121A" BorderBrush="{StaticResource GlassBorder}" BorderThickness="1" CornerRadius="24" Padding="5,3">
+      <StackPanel Orientation="Horizontal">
+        <StackPanel.Resources>
+          <Style TargetType="Button" BasedOn="{StaticResource IconButton}">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Width" Value="38" />
+            <Setter Property="ToolTipService.Placement" Value="Top" />
+          </Style>
+        </StackPanel.Resources>
+        <Button x:Name="BtnFull" Content="&#xE740;" ToolTip="Plein écran (F11)" AutomationProperties.Name="Plein écran" />
+        <Button x:Name="BtnTop" Content="&#xE718;" ToolTip="Épingler au premier plan" AutomationProperties.Name="Épingler au premier plan" />
+        <Button x:Name="BtnRotate" Content="&#xE7AD;" ToolTip="Pivoter" AutomationProperties.Name="Pivoter" />
+        <Button x:Name="BtnShot" Content="&#xE722;" ToolTip="Capture d'écran" AutomationProperties.Name="Capture d'écran" />
+        <Button x:Name="BtnStop" Content="&#xE7E8;" ToolTip="Déconnecter l'appareil" AutomationProperties.Name="Déconnecter l'appareil" Foreground="#FF8080" />
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</Window>

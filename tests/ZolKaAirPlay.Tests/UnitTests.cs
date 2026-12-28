@@ -22,6 +22,16 @@ public class SettingsTests
         Assert.Equal(60, s.Fps);
     }
 
+    [Theory]
+    [InlineData(30)] [InlineData(60)] [InlineData(120)]
+    public void Supported_frame_rates_reach_the_engine(int fps)
+    {
+        var s = new LauncherSettings { Fps = fps };
+        s.Normalize();
+        var args = string.Join(" ", UxPlayHost.BuildArguments(s));
+        Assert.Contains($"@{fps} -fps {fps}", args);
+    }
+
     [Fact]
     public void Save_and_load_round_trip()
     {
@@ -90,11 +100,25 @@ public class ClientTrackerTests
     }
 
     [Fact]
+    public void Pin_in_clear_text_is_a_secret() =>
+        Assert.Equal(EngineEvent.PinSecret, new ClientTracker().Process("*** CLIENT MUST NOW ENTER PIN = \"1234\" AS AIRPLAY PASSWORD"));
+
+    [Fact]
+    public void Video_size_follows_the_device()
+    {
+        var t = new ClientTracker();
+        Assert.Equal(EngineEvent.VideoSize, t.Process("zolka video-size 500 1080"));
+        Assert.Equal((500, 1080), t.VideoSize);
+        t.Process("zolka video-size 1920 886");
+        Assert.Equal((1920, 886), t.VideoSize);
+    }
+
+    [Fact]
     public void Pin_drawing_is_reported_once()
     {
         var t = new ClientTracker();
         Assert.Equal(EngineEvent.PinRequested, t.Process("          .d888b.      d88      "));
-        Assert.Equal(EngineEvent.PinArt, t.Process("          d8P  Y8b    d888      "));
+        Assert.Equal(EngineEvent.PinSecret, t.Process("          d8P  Y8b    d888      "));
         Assert.Equal(EngineEvent.None, t.Process("Begin streaming to GStreamer video pipeline"));
     }
 }
